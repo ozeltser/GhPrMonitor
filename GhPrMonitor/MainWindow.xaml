@@ -1,0 +1,321 @@
+<Window x:Class="GhPrMonitor.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:local="clr-namespace:GhPrMonitor"
+        mc:Ignorable="d"
+        Title="GitHub PR Monitor"
+        Width="400"
+        MinWidth="320"
+        SizeToContent="Height"
+        Background="#0D1117"
+        Foreground="#E6EDF3"
+        WindowStartupLocation="Manual">
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Background" Value="#21262D"/>
+            <Setter Property="Foreground" Value="#E6EDF3"/>
+            <Setter Property="BorderBrush" Value="#30363D"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="8,3"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="border"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="4">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"
+                                              Margin="{TemplateBinding Padding}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="Background" Value="#30363D"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="ToggleButton">
+            <Setter Property="Background" Value="#21262D"/>
+            <Setter Property="Foreground" Value="#E6EDF3"/>
+            <Setter Property="BorderBrush" Value="#30363D"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="8,3"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="border"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="4">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"
+                                              Margin="{TemplateBinding Padding}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="Background" Value="#30363D"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="border" Property="Background" Value="#1F6FEB"/>
+                                <Setter TargetName="border" Property="BorderBrush" Value="#1F6FEB"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header bar -->
+        <Border Grid.Row="0" Background="#161B22" BorderBrush="#30363D" BorderThickness="0,0,0,1">
+            <Grid Margin="10,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="PRs"
+                           FontWeight="SemiBold" FontSize="14"
+                           VerticalAlignment="Center"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <ComboBox x:Name="IntervalBox" Margin="0,0,6,0" Width="70"
+                              ToolTip="Refresh interval"
+                              SelectionChanged="IntervalBox_SelectionChanged">
+                        <ComboBoxItem Content="15s" Tag="15"/>
+                        <ComboBoxItem Content="30s" Tag="30"/>
+                        <ComboBoxItem Content="1m"  Tag="60"/>
+                        <ComboBoxItem Content="2m"  Tag="120"/>
+                        <ComboBoxItem Content="5m"  Tag="300"/>
+                        <ComboBoxItem Content="15m" Tag="900"/>
+                    </ComboBox>
+                    <ToggleButton x:Name="PinToggle" Content="Pin" Margin="0,0,6,0"
+                                  ToolTip="Always on top"
+                                  Checked="PinToggle_Changed" Unchecked="PinToggle_Changed"/>
+                    <Button x:Name="RefreshButton" Content="Refresh" Margin="0,0,6,0"
+                            Click="RefreshButton_Click"/>
+                    <Button x:Name="SettingsButton" Content="Settings"
+                            Click="SettingsButton_Click"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Workflow runs card (one cell per workflow, 2 columns) -->
+        <Border Grid.Row="1" Margin="10,10,10,4" Padding="10,8"
+                Background="#161B22" BorderBrush="#30363D" BorderThickness="1"
+                CornerRadius="6">
+            <StackPanel>
+                <TextBlock Text="workflows on main" Foreground="#7D8590" FontSize="11"
+                           Margin="0,0,0,6"/>
+                <TextBlock x:Name="WorkflowsEmpty"
+                           Text="no workflows"
+                           Foreground="#7D8590" FontSize="11"
+                           Visibility="Collapsed"/>
+                <ItemsControl x:Name="WorkflowsList">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <UniformGrid Columns="2"/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Margin="0,2,4,2" Padding="6,4"
+                                    Background="Transparent"
+                                    Cursor="Hand"
+                                    MouseLeftButtonUp="WorkflowCell_Click"
+                                    Tag="{Binding HtmlUrl}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Ellipse Grid.Column="0"
+                                             Width="10" Height="10"
+                                             VerticalAlignment="Top"
+                                             Margin="0,4,8,0"
+                                             Fill="{Binding Status, Converter={StaticResource CiStateBrushConverter}}"/>
+                                    <StackPanel Grid.Column="1">
+                                        <TextBlock Text="{Binding Headline}"
+                                                   FontSize="12" FontWeight="SemiBold"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding SubLine}"
+                                                   Foreground="#7D8590" FontSize="11"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
+        <!-- Actions billing card -->
+        <Border x:Name="BillingCard" Grid.Row="2"
+                Margin="10,0,10,4" Padding="10,8"
+                Background="#161B22" BorderBrush="#30363D" BorderThickness="1"
+                CornerRadius="6"
+                Visibility="Collapsed"
+                Cursor="Hand"
+                MouseLeftButtonUp="BillingCard_Click">
+            <StackPanel>
+                <Grid Margin="0,0,0,6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="actions usage"
+                               Foreground="#7D8590" FontSize="11"/>
+                    <TextBlock Grid.Column="1" x:Name="BillingFetchedAt"
+                               Foreground="#7D8590" FontSize="11"/>
+                </Grid>
+
+                <TextBlock x:Name="BillingDollars"
+                           FontSize="13" FontWeight="SemiBold"
+                           Margin="0,0,0,6"/>
+
+                <Grid x:Name="BillingMinutesRow" Margin="0,0,0,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="60"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="Minutes"
+                               Foreground="#7D8590" FontSize="11"
+                               VerticalAlignment="Center"/>
+                    <Border Grid.Column="1" Height="6"
+                            Background="#21262D"
+                            CornerRadius="3"
+                            VerticalAlignment="Center"
+                            Margin="0,0,8,0"
+                            ClipToBounds="True">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition x:Name="BillingMinutesUsedCol" Width="0*"/>
+                                <ColumnDefinition x:Name="BillingMinutesFreeCol" Width="1*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border x:Name="BillingMinutesBar" Grid.Column="0"
+                                    Background="#2EA043"
+                                    CornerRadius="3"/>
+                        </Grid>
+                    </Border>
+                    <TextBlock Grid.Column="2" x:Name="BillingMinutesText"
+                               FontSize="11"
+                               VerticalAlignment="Center"/>
+                </Grid>
+
+                <ItemsControl x:Name="BillingRepos" Margin="0,4,0,0">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="0,1">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="{Binding Name}"
+                                           Foreground="#A6B0BB" FontSize="11"
+                                           TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Grid.Column="1" Text="{Binding Display}"
+                                           Foreground="#A6B0BB" FontSize="11"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
+        <!-- PR list -->
+        <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto"
+                      x:Name="PrScroller"
+                      Padding="10,4,10,10">
+            <StackPanel>
+                <TextBlock x:Name="EmptyMessage"
+                           Text="Configure repo and token in Settings to begin."
+                           Foreground="#7D8590"
+                           Margin="0,20,0,0"
+                           HorizontalAlignment="Center"/>
+                <ItemsControl x:Name="PrList">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Margin="0,0,0,6" Padding="10"
+                                    Background="#161B22"
+                                    BorderBrush="#30363D" BorderThickness="1"
+                                    CornerRadius="6"
+                                    MouseLeftButtonUp="PrCard_Click"
+                                    Tag="{Binding HtmlUrl}"
+                                    Cursor="Hand">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Ellipse Grid.Column="0"
+                                             Width="10" Height="10"
+                                             VerticalAlignment="Top"
+                                             Margin="0,5,10,0"
+                                             Fill="{Binding Status, Converter={StaticResource CiStateBrushConverter}}"
+                                             ToolTip="{Binding ConflictTooltip}">
+                                        <Ellipse.Style>
+                                            <Style TargetType="Ellipse">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding HasMergeConflict}" Value="True">
+                                                        <DataTrigger.EnterActions>
+                                                            <BeginStoryboard x:Name="BlinkStoryboard">
+                                                                <Storyboard RepeatBehavior="Forever" AutoReverse="True">
+                                                                    <DoubleAnimation Storyboard.TargetProperty="Opacity"
+                                                                                     From="1.0" To="0.15" Duration="0:0:0.6"/>
+                                                                </Storyboard>
+                                                            </BeginStoryboard>
+                                                        </DataTrigger.EnterActions>
+                                                        <DataTrigger.ExitActions>
+                                                            <StopStoryboard BeginStoryboardName="BlinkStoryboard"/>
+                                                        </DataTrigger.ExitActions>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Ellipse.Style>
+                                    </Ellipse>
+                                    <StackPanel Grid.Column="1">
+                                        <TextBlock FontSize="13" FontWeight="SemiBold"
+                                                   TextWrapping="Wrap">
+                                            <Run Text="{Binding NumberDisplay, Mode=OneWay}"
+                                                 Foreground="#A6B0BB"/>
+                                            <Run Text=" "/>
+                                            <Run Text="{Binding DisplayTitle, Mode=OneWay}"/>
+                                        </TextBlock>
+                                        <TextBlock Text="{Binding SubLine}"
+                                                   Foreground="#7D8590" FontSize="11"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Status bar -->
+        <Border Grid.Row="4" Background="#161B22" BorderBrush="#30363D" BorderThickness="0,1,0,0">
+            <TextBlock x:Name="StatusBar" Margin="10,4"
+                       Foreground="#7D8590" FontSize="11"
+                       Text=""/>
+        </Border>
+    </Grid>
+</Window>

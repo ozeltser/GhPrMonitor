@@ -1,0 +1,313 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
+using GhPrMonitor.Models;
+using GhPrMonitor.Services;
+
+namespace GhPrMonitor;
+
+public partial class MainWindow : Window
+{
+    private readonly SettingsService _settingsService = new();
+    private AppSettings _settings;
+    private DispatcherTimer? _timer;
+    private CancellationTokenSource? _refreshCts;
+    private DateTimeOffset _billingFetchedAt = DateTimeOffset.MinValue;
+    private static readonly TimeSpan BillingMinInterval = TimeSpan.FromMinutes(15);
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        _settings = _settingsService.Load();
+        Topmost = _settings.AlwaysOnTop;
+        PinToggle.IsChecked = _settings.AlwaysOnTop;
+
+        var workArea = SystemParameters.WorkArea;
+        MaxHeight = workArea.Height - 40;
+        PrScroller.MaxHeight = Math.Max(120, workArea.Height - 220);
+
+        RestoreWindowPlacement();
+        SyncIntervalSelection();
+        Loaded += OnLoaded;
+        Closing += OnClosing;
+    }
+
+    private void RestoreWindowPlacement()
+    {
+        if (_settings.WindowWidth is double w && w >= MinWidth) Width = w;
+
+        if (_settings.WindowLeft is double left && _settings.WindowTop is double top)
+        {
+            var virt = new System.Windows.Rect(
+                SystemParameters.VirtualScreenLeft,
+                SystemParameters.VirtualScreenTop,
+                SystemParameters.VirtualScreenWidth,
+                SystemParameters.VirtualScreenHeight);
+            // Require at least 80px of the title bar to be visible on some monitor.
+            var visiblePortion = new System.Windows.Rect(left, top, Math.Max(80, Width), 32);
+            if (virt.IntersectsWith(visiblePortion))
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual;
+                Left = left;
+                Top = top;
+            }
+        }
+    }
+
+    private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        var bounds = WindowState == WindowState.Normal
+            ? new System.Windows.Rect(Left, Top, ActualWidth, ActualHeight)
+            : RestoreBounds;
+        if (!double.IsNaN(bounds.Left) && !double.IsInfinity(bounds.Left))
+        {
+            _settings.WindowLeft = bounds.Left;
+            _settings.WindowTop = bounds.Top;
+            _settings.WindowWidth = bounds.Width;
+            try { _settingsService.Save(_settings); } catch { /* ignore */ }
+        }
+    }
+
+    private void SyncIntervalSelection()
+    {
+        IntervalBox.SelectionChanged -= IntervalBox_SelectionChanged;
+        ComboBoxItem? match = null;
+        foreach (var obj in IntervalBox.Items)
+        {
+            if (obj is ComboBoxItem item
+                && int.TryParse(item.Tag?.ToString(), out var sec)
+                && sec == _settings.PollingSeconds)
+            {
+                match = item;
+                break;
+            }
+        }
+        IntervalBox.SelectedItem = match ?? IntervalBox.Items
+            .OfType<ComboBoxItem>()
+            .OrderBy(i => Math.Abs(int.Parse(i.Tag!.ToString()!) - _settings.PollingSeconds))
+            .First();
+        IntervalBox.SelectionChanged += IntervalBox_SelectionChanged;
+    }
+
+    private void IntervalBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (IntervalBox.SelectedItem is not ComboBoxItem item) return;
+        if (!int.TryParse(item.Tag?.ToString(), out var sec)) return;
+        _settings.PollingSeconds = sec;
+        _settingsService.Save(_settings);
+        StartTimer();
+    }
+
+    private async void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        if (!_settings.IsConfigured)
+        {
+            ShowEmpty("Configure repo and token in Settings to begin.");
+            return;
+        }
+        await RefreshAsync();
+        StartTimer();
+    }
+
+    private void StartTimer()
+    {
+        _timer?.Stop();
+        _timer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(Math.Max(15, _settings.PollingSeconds))
+        };
+        _timer.Tick += async (_, _) => await RefreshAsync();
+        _timer.Start();
+    }
+
+    private async Task RefreshAsync()
+    {
+        if (!_settings.IsConfigured) return;
+
+        _refreshCts?.Cancel();
+        _refreshCts = new CancellationTokenSource();
+        var ct = _refreshCts.Token;
+
+        SetStatus("refreshing…");
+        RefreshButton.IsEnabled = false;
+
+        try
+        {
+            var token = _settingsService.DecryptToken(_settings.EncryptedTokenBase64);
+            if (string.IsNullOrEmpty(token))
+            {
+                ShowEmpty("Token could not be decrypted. Re-enter it in Settings.");
+                SetStatus("auth error");
+                return;
+            }
+
+            using var gh = new GitHubService(token, _settings.Owner, _settings.Repo, _settings.MainBranch);
+
+            var prsTask = gh.GetOpenPullRequestsAsync();
+            var workflowsTask = gh.GetMainBranchWorkflowStatusesAsync();
+            var billingTask = ShouldFetchBilling()
+                ? gh.GetBillingAsync(_settings.OwnerIsOrg)
+                : Task.FromResult<BillingInfo?>(null);
+            await Task.WhenAll(prsTask, workflowsTask, billingTask);
+            if (ct.IsCancellationRequested) return;
+
+            var prs = await prsTask;
+            var workflows = await workflowsTask;
+            var billing = await billingTask;
+
+            ApplyPrs(prs);
+            ApplyWorkflows(workflows);
+            if (billing is not null)
+            {
+                _billingFetchedAt = billing.FetchedAt;
+                ApplyBilling(billing);
+            }
+            else if (!_settings.ShowBilling)
+            {
+                BillingCard.Visibility = Visibility.Collapsed;
+            }
+            SetStatus($"updated {DateTime.Now:HH:mm:ss}  ·  {_settings.Owner}/{_settings.Repo}");
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"error: {ex.Message}");
+        }
+        finally
+        {
+            RefreshButton.IsEnabled = true;
+        }
+    }
+
+    private void ApplyPrs(IReadOnlyList<PullRequestInfo> prs)
+    {
+        if (prs.Count == 0)
+        {
+            ShowEmpty("No open pull requests.");
+        }
+        else
+        {
+            EmptyMessage.Visibility = Visibility.Collapsed;
+            PrList.ItemsSource = prs;
+        }
+    }
+
+    private bool ShouldFetchBilling()
+    {
+        if (!_settings.ShowBilling) return false;
+        return DateTimeOffset.Now - _billingFetchedAt >= BillingMinInterval;
+    }
+
+    private void ApplyBilling(BillingInfo billing)
+    {
+        if (!_settings.ShowBilling)
+        {
+            BillingCard.Visibility = Visibility.Collapsed;
+            return;
+        }
+        BillingCard.Visibility = Visibility.Visible;
+        BillingDollars.Text = billing.DollarsHeadline;
+        BillingFetchedAt.Text = billing.FetchedAt.ToLocalTime().ToString("HH:mm");
+
+        if (billing.HasMinutes)
+        {
+            BillingMinutesRow.Visibility = Visibility.Visible;
+            var frac = billing.UsedFraction;
+            BillingMinutesUsedCol.Width = new GridLength(frac, GridUnitType.Star);
+            BillingMinutesFreeCol.Width = new GridLength(Math.Max(0.0001, 1 - frac), GridUnitType.Star);
+            BillingMinutesBar.Background = frac >= 1.0
+                ? CiState.Failure.Brush()
+                : frac >= 0.8 ? CiState.Pending.Brush() : CiState.Success.Brush();
+            BillingMinutesText.Text = billing.MinutesHeadline;
+        }
+        else
+        {
+            BillingMinutesRow.Visibility = Visibility.Collapsed;
+        }
+
+        BillingRepos.ItemsSource = billing.TopRepos;
+    }
+
+    private void ApplyWorkflows(IReadOnlyList<WorkflowStatusInfo> workflows)
+    {
+        if (workflows.Count == 0)
+        {
+            WorkflowsList.ItemsSource = null;
+            WorkflowsEmpty.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            WorkflowsEmpty.Visibility = Visibility.Collapsed;
+            WorkflowsList.ItemsSource = workflows;
+        }
+    }
+
+    private void ShowEmpty(string msg)
+    {
+        PrList.ItemsSource = null;
+        EmptyMessage.Text = msg;
+        EmptyMessage.Visibility = Visibility.Visible;
+    }
+
+    private void SetStatus(string text) => StatusBar.Text = text;
+
+    private async void RefreshButton_Click(object sender, RoutedEventArgs e)
+        => await RefreshAsync();
+
+    private void PinToggle_Changed(object sender, RoutedEventArgs e)
+    {
+        var on = PinToggle.IsChecked == true;
+        Topmost = on;
+        _settings.AlwaysOnTop = on;
+        _settingsService.Save(_settings);
+    }
+
+    private void SettingsButton_Click(object sender, RoutedEventArgs e)
+    {
+        var win = new SettingsWindow(_settings, _settingsService) { Owner = this };
+        if (win.ShowDialog() == true)
+        {
+            _settings = _settingsService.Load();
+            _billingFetchedAt = DateTimeOffset.MinValue;
+            if (!_settings.ShowBilling) BillingCard.Visibility = Visibility.Collapsed;
+            SyncIntervalSelection();
+            _ = RefreshAsync();
+            StartTimer();
+        }
+    }
+
+    private void PrCard_Click(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is FrameworkElement fe && fe.Tag is string url && !string.IsNullOrEmpty(url))
+            OpenUrl(url);
+    }
+
+    private void WorkflowCell_Click(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is FrameworkElement fe && fe.Tag is string url && !string.IsNullOrEmpty(url))
+            OpenUrl(url);
+    }
+
+    private void BillingCard_Click(object sender, MouseButtonEventArgs e)
+    {
+        var url = _settings.OwnerIsOrg
+            ? $"https://github.com/organizations/{_settings.Owner}/billing"
+            : "https://github.com/settings/billing/summary";
+        OpenUrl(url);
+    }
+
+    private static void OpenUrl(string url)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+        }
+        catch { /* ignore */ }
+    }
+}

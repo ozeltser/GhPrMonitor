@@ -1,0 +1,92 @@
+<Window x:Class="GhPrMonitor.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Settings"
+        Height="460" Width="420"
+        WindowStartupLocation="CenterOwner"
+        Background="#0D1117"
+        Foreground="#E6EDF3"
+        ResizeMode="NoResize">
+    <Window.Resources>
+        <Style TargetType="TextBox">
+            <Setter Property="Background" Value="#0D1117"/>
+            <Setter Property="Foreground" Value="#E6EDF3"/>
+            <Setter Property="BorderBrush" Value="#30363D"/>
+            <Setter Property="Padding" Value="6,4"/>
+            <Setter Property="CaretBrush" Value="#E6EDF3"/>
+        </Style>
+        <Style TargetType="PasswordBox">
+            <Setter Property="Background" Value="#0D1117"/>
+            <Setter Property="Foreground" Value="#E6EDF3"/>
+            <Setter Property="BorderBrush" Value="#30363D"/>
+            <Setter Property="Padding" Value="6,4"/>
+            <Setter Property="CaretBrush" Value="#E6EDF3"/>
+        </Style>
+        <Style TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#E6EDF3"/>
+        </Style>
+        <Style TargetType="Button">
+            <Setter Property="Background" Value="#21262D"/>
+            <Setter Property="Foreground" Value="#E6EDF3"/>
+            <Setter Property="BorderBrush" Value="#30363D"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="14,5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Row="0" Text="Owner (user or org)" Margin="0,0,0,4"/>
+        <TextBox Grid.Row="1" x:Name="OwnerBox" Margin="0,0,0,4"/>
+        <CheckBox Grid.Row="2" x:Name="OwnerIsOrgBox"
+                  Content="Owner is an organization"
+                  Foreground="#A6B0BB"
+                  Margin="0,0,0,10"/>
+
+        <TextBlock Grid.Row="3" Text="Repository name" Margin="0,0,0,4"/>
+        <TextBox Grid.Row="4" x:Name="RepoBox" Margin="0,0,0,10"/>
+
+        <TextBlock Grid.Row="5" Text="Main branch" Margin="0,0,0,4"/>
+        <TextBox Grid.Row="6" x:Name="MainBranchBox" Margin="0,0,0,10"/>
+
+        <TextBlock Grid.Row="7" Margin="0,0,0,4">
+            <Run Text="Personal Access Token (scopes: repo; add manage_billing:* for the billing card)"/>
+        </TextBlock>
+        <PasswordBox Grid.Row="8" x:Name="TokenBox" Margin="0,0,0,4"/>
+        <TextBlock Grid.Row="9" x:Name="TokenHint"
+                   Foreground="#7D8590" FontSize="11"
+                   Text="Leave blank to keep existing token."
+                   Margin="0,0,0,10"/>
+
+        <CheckBox Grid.Row="10" x:Name="ShowBillingBox"
+                  Content="Show Actions billing card"
+                  Foreground="#A6B0BB"
+                  Margin="0,0,0,10"/>
+
+        <TextBlock Grid.Row="11" Text="Polling interval (seconds, min 15)" Margin="0,0,0,4"/>
+        <TextBox Grid.Row="12" x:Name="PollingBox" Margin="0,0,0,10" VerticalAlignment="Top"/>
+
+        <StackPanel Grid.Row="13" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="Cancel" Click="Cancel_Click" Margin="0,0,8,0"/>
+            <Button Content="Save" Click="Save_Click"
+                    Background="#1F6FEB" BorderBrush="#1F6FEB"/>
+        </StackPanel>
+    </Grid>
+</Window>
