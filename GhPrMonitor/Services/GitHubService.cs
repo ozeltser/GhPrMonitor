@@ -130,7 +130,7 @@ public sealed class GitHubService : IDisposable
             .ToList();
     }
 
-    public async Task<BillingInfo?> GetBillingAsync(bool isOrg)
+    public async Task<(BillingInfo? Data, string? Diagnostic)> GetBillingAsync(bool isOrg)
     {
         var actionsPath = isOrg
             ? $"orgs/{_owner}/settings/billing/actions"
@@ -142,10 +142,11 @@ public sealed class GitHubService : IDisposable
         var actionsTask = TryGetJsonAsync<ActionsBillingDto>(actionsPath);
         var usageTask = TryGetJsonAsync<EnhancedUsageDto>(usagePath);
         await Task.WhenAll(actionsTask, usageTask);
-        var actions = await actionsTask;
-        var usage = await usageTask;
+        var (actions, actionsStatus) = await actionsTask;
+        var (usage, usageStatus) = await usageTask;
 
-        if (actions is null && usage is null) return null;
+        if (actions is null && usage is null)
+            return (null, $"actions={FormatStatus(actionsStatus)}, usage={FormatStatus(usageStatus)}");
 
         int? included = actions?.IncludedMinutes;
         int? used = actions?.TotalMinutesUsed;
@@ -172,7 +173,7 @@ public sealed class GitHubService : IDisposable
                 .ToList();
         }
 
-        return new BillingInfo
+        var data = new BillingInfo
         {
             IncludedMinutes = included,
             UsedMinutes = used,
@@ -182,9 +183,13 @@ public sealed class GitHubService : IDisposable
             TopRepos = repos,
             FetchedAt = DateTimeOffset.Now
         };
+        return (data, null);
     }
 
-    private async Task<T?> TryGetJsonAsync<T>(string relativePath) where T : class
+    private static string FormatStatus(HttpStatusCode? code) =>
+        code is null ? "error" : ((int)code).ToString();
+
+    private async Task<(T? Body, HttpStatusCode? Status)> TryGetJsonAsync<T>(string relativePath) where T : class
     {
         try
         {
@@ -192,13 +197,13 @@ public sealed class GitHubService : IDisposable
             if (resp.StatusCode is HttpStatusCode.Forbidden
                 or HttpStatusCode.NotFound
                 or HttpStatusCode.Unauthorized)
-                return null;
+                return (null, resp.StatusCode);
             resp.EnsureSuccessStatusCode();
-            return await resp.Content.ReadFromJsonAsync<T>();
+            return (await resp.Content.ReadFromJsonAsync<T>(), resp.StatusCode);
         }
         catch
         {
-            return null;
+            return (null, null);
         }
     }
 

@@ -30,8 +30,9 @@ public partial class MainWindow : Window
         PinToggle.IsChecked = _settings.AlwaysOnTop;
 
         var workArea = SystemParameters.WorkArea;
-        MaxHeight = workArea.Height - 40;
-        PrScroller.MaxHeight = Math.Max(120, workArea.Height - 220);
+        var maxH = workArea.Height * 0.75;
+        MaxHeight = maxH;
+        PrScroller.MaxHeight = Math.Max(150, maxH - 250);
 
         RestoreWindowPlacement();
         SyncIntervalSelection();
@@ -152,15 +153,16 @@ public partial class MainWindow : Window
 
             var prsTask = gh.GetOpenPullRequestsAsync();
             var workflowsTask = gh.GetMainBranchWorkflowStatusesAsync();
-            var billingTask = ShouldFetchBilling()
+            var attemptedBilling = ShouldFetchBilling();
+            var billingTask = attemptedBilling
                 ? gh.GetBillingAsync(_settings.OwnerIsOrg)
-                : Task.FromResult<BillingInfo?>(null);
+                : Task.FromResult<(BillingInfo? Data, string? Diagnostic)>((null, null));
             await Task.WhenAll(prsTask, workflowsTask, billingTask);
             if (ct.IsCancellationRequested) return;
 
             var prs = await prsTask;
             var workflows = await workflowsTask;
-            var billing = await billingTask;
+            var (billing, billingDiag) = await billingTask;
 
             ApplyPrs(prs);
             ApplyWorkflows(workflows);
@@ -173,7 +175,14 @@ public partial class MainWindow : Window
             {
                 BillingCard.Visibility = Visibility.Collapsed;
             }
-            SetStatus($"updated {DateTime.Now:HH:mm:ss}  ·  {_settings.Owner}/{_settings.Repo}");
+
+            var status = $"updated {DateTime.Now:HH:mm:ss}  ·  {_settings.Owner}/{_settings.Repo}";
+            if (attemptedBilling && billing is null)
+            {
+                var detail = billingDiag is null ? "" : $" — {billingDiag}";
+                status += $"  ·  billing unavailable{detail} (OwnerIsOrg={_settings.OwnerIsOrg})";
+            }
+            SetStatus(status);
         }
         catch (Exception ex)
         {
