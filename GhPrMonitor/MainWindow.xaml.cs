@@ -30,14 +30,44 @@ public partial class MainWindow : Window
         PinToggle.IsChecked = _settings.AlwaysOnTop;
 
         var workArea = SystemParameters.WorkArea;
-        var maxH = workArea.Height * 0.75;
-        MaxHeight = maxH;
-        PrScroller.MaxHeight = Math.Max(150, maxH - 250);
+        MaxHeight = workArea.Height * 0.75;
+        PrScroller.MaxHeight = Math.Max(150, MaxHeight - 320);
+
+        HeaderBorder.SizeChanged += OnChromeChanged;
+        WorkflowsBorder.SizeChanged += OnChromeChanged;
+        BillingCard.SizeChanged += OnChromeChanged;
+        BillingCard.IsVisibleChanged += (_, _) => UpdatePrScrollerMaxHeight();
+        StatusBorder.SizeChanged += OnChromeChanged;
 
         RestoreWindowPlacement();
         SyncIntervalSelection();
         Loaded += OnLoaded;
         Closing += OnClosing;
+    }
+
+    private void OnChromeChanged(object? sender, EventArgs e) => UpdatePrScrollerMaxHeight();
+
+    private void UpdatePrScrollerMaxHeight()
+    {
+        if (!IsLoaded) return;
+
+        var billingVisible = BillingCard.Visibility == Visibility.Visible;
+        var chrome = HeaderBorder.ActualHeight
+                     + WorkflowsBorder.ActualHeight
+                     + (billingVisible ? BillingCard.ActualHeight : 0)
+                     + StatusBorder.ActualHeight;
+
+        // Margins between rows: workflows has Margin="10,10,10,4", billing has Margin="10,0,10,4".
+        var margins = 14 + (billingVisible ? 4 : 0);
+
+        // Window non-client area (title bar + borders).
+        var content = (FrameworkElement)Content;
+        var frame = ActualHeight - content.ActualHeight;
+        if (frame <= 0 || frame > 80 || double.IsNaN(frame)) frame = 32;
+
+        var newMax = Math.Max(150, MaxHeight - chrome - margins - frame - 4);
+        if (Math.Abs(PrScroller.MaxHeight - newMax) > 1)
+            PrScroller.MaxHeight = newMax;
     }
 
     private void RestoreWindowPlacement()

@@ -195,7 +195,7 @@
         </Grid.RowDefinitions>
 
         <!-- Header bar -->
-        <Border Grid.Row="0" Background="#161B22" BorderBrush="#30363D" BorderThickness="0,0,0,1">
+        <Border x:Name="HeaderBorder" Grid.Row="0" Background="#161B22" BorderBrush="#30363D" BorderThickness="0,0,0,1">
             <Grid Margin="10,8">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
@@ -227,7 +227,7 @@
         </Border>
 
         <!-- Workflow runs card (one cell per workflow, 2 columns) -->
-        <Border Grid.Row="1" Margin="10,10,10,4" Padding="10,8"
+        <Border x:Name="WorkflowsBorder" Grid.Row="1" Margin="10,10,10,4" Padding="10,8"
                 Background="#161B22" BorderBrush="#30363D" BorderThickness="1"
                 CornerRadius="6">
             <StackPanel>
@@ -423,7 +423,7 @@
         </ScrollViewer>
 
         <!-- Status bar -->
-        <Border Grid.Row="4" Background="#161B22" BorderBrush="#30363D" BorderThickness="0,1,0,0">
+        <Border x:Name="StatusBorder" Grid.Row="4" Background="#161B22" BorderBrush="#30363D" BorderThickness="0,1,0,0">
             <TextBlock x:Name="StatusBar" Margin="10,4"
                        Foreground="#7D8590" FontSize="11"
                        Text=""/>
