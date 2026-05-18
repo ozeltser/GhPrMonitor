@@ -380,11 +380,17 @@
                                              Width="10" Height="10"
                                              VerticalAlignment="Top"
                                              Margin="0,5,10,0"
-                                             Fill="{Binding Status, Converter={StaticResource CiStateBrushConverter}}"
                                              ToolTip="{Binding ConflictTooltip}">
                                         <Ellipse.Style>
                                             <Style TargetType="Ellipse">
+                                                <Setter Property="Fill" Value="{Binding Status, Converter={StaticResource CiStateBrushConverter}}"/>
+                                                <Setter Property="Stroke" Value="{Binding Status, Converter={StaticResource CiStateBrushConverter}}"/>
+                                                <Setter Property="StrokeThickness" Value="0"/>
                                                 <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsDraft}" Value="True">
+                                                        <Setter Property="Fill" Value="Transparent"/>
+                                                        <Setter Property="StrokeThickness" Value="2"/>
+                                                    </DataTrigger>
                                                     <DataTrigger Binding="{Binding HasMergeConflict}" Value="True">
                                                         <DataTrigger.EnterActions>
                                                             <BeginStoryboard x:Name="BlinkStoryboard">
