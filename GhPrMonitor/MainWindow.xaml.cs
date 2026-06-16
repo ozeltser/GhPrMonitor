@@ -18,6 +18,8 @@ public partial class MainWindow : Window
     private readonly SettingsService _settingsService = new();
     private AppSettings _settings;
     private DispatcherTimer? _timer;
+    private DispatcherTimer? _countdownTimer;
+    private DateTimeOffset _nextRefreshAt;
     private CancellationTokenSource? _refreshCts;
     private DateTimeOffset _billingFetchedAt = DateTimeOffset.MinValue;
     private static readonly TimeSpan BillingMinInterval = TimeSpan.FromMinutes(15);
@@ -150,12 +152,35 @@ public partial class MainWindow : Window
     private void StartTimer()
     {
         _timer?.Stop();
-        _timer = new DispatcherTimer
+        var interval = TimeSpan.FromSeconds(Math.Max(15, _settings.PollingSeconds));
+        _timer = new DispatcherTimer { Interval = interval };
+        _timer.Tick += async (_, _) =>
         {
-            Interval = TimeSpan.FromSeconds(Math.Max(15, _settings.PollingSeconds))
+            _nextRefreshAt = DateTimeOffset.Now + interval;
+            await RefreshAsync();
         };
-        _timer.Tick += async (_, _) => await RefreshAsync();
         _timer.Start();
+        _nextRefreshAt = DateTimeOffset.Now + interval;
+        StartCountdown();
+    }
+
+    private void StartCountdown()
+    {
+        if (_countdownTimer is null)
+        {
+            _countdownTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _countdownTimer.Tick += (_, _) => UpdateCountdown();
+        }
+        _countdownTimer.Start();
+        UpdateCountdown();
+    }
+
+    private void UpdateCountdown()
+    {
+        var remaining = _nextRefreshAt - DateTimeOffset.Now;
+        var secs = (int)Math.Ceiling(remaining.TotalSeconds);
+        if (secs < 0) secs = 0;
+        CountdownText.Text = $"{secs}s";
     }
 
     private async Task RefreshAsync()

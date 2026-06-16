@@ -430,9 +430,28 @@
 
         <!-- Status bar -->
         <Border x:Name="StatusBorder" Grid.Row="4" Background="#161B22" BorderBrush="#30363D" BorderThickness="0,1,0,0">
-            <TextBlock x:Name="StatusBar" Margin="10,4"
-                       Foreground="#7D8590" FontSize="11"
-                       Text=""/>
+            <Grid Margin="10,4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="StatusBar" Grid.Column="0"
+                           Foreground="#7D8590" FontSize="11"
+                           VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis"
+                           Text=""/>
+                <!-- Fixed-width + monospace + right-aligned so digits stay glyph-stable
+                     and nothing shifts as the number counts down. -->
+                <TextBlock x:Name="CountdownText" Grid.Column="1"
+                           Foreground="#7D8590" FontSize="11"
+                           FontFamily="Consolas"
+                           Width="34"
+                           TextAlignment="Right"
+                           Margin="8,0,0,0"
+                           VerticalAlignment="Center"
+                           ToolTip="Seconds until next refresh"
+                           Text=""/>
+            </Grid>
         </Border>
     </Grid>
 </Window>
