@@ -17,5 +17,7 @@ public sealed class PullRequestInfo
     public string DisplayTitle => IsDraft ? $"[draft] {Title}" : Title;
     public string NumberDisplay => $"#{Number}";
     public string SubLine => $"by {Author}  ·  {Branch}";
-    public string? ConflictTooltip => HasMergeConflict ? "merge conflict — blocking CI" : null;
+    public string StatusTooltip => HasMergeConflict
+        ? $"{Status.Label()}  ·  merge conflict — blocking CI"
+        : Status.Label();
 }

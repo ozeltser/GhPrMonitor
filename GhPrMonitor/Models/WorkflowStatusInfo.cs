@@ -17,7 +17,8 @@ public sealed class WorkflowStatusInfo
     {
         get
         {
-            if (string.IsNullOrEmpty(CommitShortSha) && !RunAt.HasValue) return "no runs";
+            if (string.IsNullOrEmpty(CommitShortSha) && !RunAt.HasValue)
+                return Status == CiState.Unknown ? "status unavailable" : "no runs";
             var when = RunAt.HasValue ? FormatRelative(RunAt.Value) : "";
             if (string.IsNullOrEmpty(CommitShortSha)) return when;
             if (string.IsNullOrEmpty(when)) return CommitShortSha;

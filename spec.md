@@ -29,23 +29,23 @@ The app uses a dark, GitHub-inspired colour palette (`#0D1117` background, `#E6E
 These are explicitly not implemented today. Some are candidate future features; this section serves as the roadmap surface.
 
 - **Single repository only.** `AppSettings` holds exactly one `Owner` / `Repo` / `MainBranch`. Watching multiple repositories at once is a known limitation and a candidate future feature.
-- **Cross-platform support is a non-goal.** The app targets `net9.0-windows`, uses WPF, and stores its token via Windows DPAPI. macOS/Linux ports are out of scope.
+- **Cross-platform support is a non-goal.** The app targets `net10.0-windows`, uses WPF, and stores its token via Windows DPAPI. macOS/Linux ports are out of scope.
 - **No notifications, no sounds, no tray icon.** The app is purely visual and only updates when in the foreground polling cycle (the timer fires regardless of focus, but there is no OS-level alert).
 - **No filtering or search** within the PR list (e.g. by author, label, draft state). All open PRs are shown, ordered by last update.
 - **No required-checks awareness.** The PR CI signal is computed from the union of check-runs and combined commit status on the head SHA, with no filter by workflow name or by the repository's branch protection "required" set. **TODO**: respect required checks so that a failing-but-not-required check does not turn a PR red.
-- **Authentication is limited to a classic PAT** with `repo` scope, stored encrypted at rest. GitHub App / fine-grained PAT / OAuth device flow are **not** supported and may be considered as a future direction.
+- **Authentication is limited to PATs**, stored encrypted at rest. Fine-grained PATs work for public repositories; private ones need a classic PAT with `repo` scope, because GitHub does not offer check-run access to fine-grained PATs. GitHub App / OAuth device flow are **not** supported.
 - **No telemetry, analytics, or crash reporting.** The app makes no outbound network calls other than to `api.github.com` via Octokit.
 - **No accessibility customizations** beyond what WPF provides by default.
-- **No rate-limit handling beyond surfacing the exception text** in the status bar; the timer keeps firing.
+- **No retry or backoff** beyond the API quota pause described in [§7.4](#74-client-configuration).
 - **No offline mode.** When the network is unreachable the refresh fails and the status bar shows the error; the previously displayed data remains on screen until the next successful refresh.
 
 ## 4. Platform and build
 
-- **Framework:** .NET 9, `net9.0-windows`, `UseWPF=true`, nullable enabled, implicit usings enabled.
+- **Framework:** .NET 10, `net10.0-windows`, `UseWPF=true`, nullable enabled, implicit usings enabled.
 - **Output:** `WinExe`.
 - **Dependencies (NuGet):**
   - `Octokit` 14.0.0 — GitHub REST client.
-  - `System.Security.Cryptography.ProtectedData` 10.0.7 — DPAPI wrapper for token encryption.
+  - DPAPI token encryption uses `ProtectedData`, which ships with .NET 10.
 - **Solution layout:** `GhPrMonitor.slnx` at the repo root, single project under `GhPrMonitor/`.
 
 ## 5. User experience
@@ -100,7 +100,7 @@ Defined on `CiState` (`Models/CiState.cs`). The same enum is rendered for both P
 | `Pending`   | `running`   | `#BF8700`   |
 | `Cancelled` | `cancelled` | `#6E7681`   |
 | `NoChecks`  | `no checks` | `#6E7681`   |
-| `Unknown`   | `unknown`   | `#6E7681`   |
+| `Unknown`   | `unknown`   | `#A371F7`   |
 
 Brushes are produced by `CiStateExtensions.Brush()`; PR-card dots bind via `CiStateBrushConverter`.
 
@@ -135,12 +135,11 @@ For each PR, the head SHA is read (`pr.Head.Sha`) and resolved to a `CiState` vi
 Aggregation rules, in order:
 
 1. Any `Failure` / `TimedOut` / `ActionRequired` check-run, or any `Failure` / `Error` combined-status entry → `Failure`.
-2. Any non-`Completed` check-run, or any `Pending` combined-status entry → `Pending`.
-3. Any `Cancelled` check-run → `Cancelled`.
-4. Otherwise, if the union has zero entries → `NoChecks`.
-5. Otherwise → `Success`.
-
-Both API calls are wrapped in `try/catch` and treated as "no signal" on failure (e.g. repos without check-runs configured).
+2. Either API call failed → `Unknown`, because the missing data may include a failure.
+3. Any non-`Completed` check-run, or any `Pending` combined-status entry → `Pending`.
+4. Any `Cancelled` check-run → `Cancelled`.
+5. Otherwise, if the union has zero entries → `NoChecks`.
+6. Otherwise → `Success`.
 
 > **TODO**: filter by the repo's required-check set so non-required failing checks do not turn a PR red.
 
@@ -164,7 +163,7 @@ When `WorkflowRuns` is empty, the result is `CiState.NoChecks` and the headline 
 
 ### 7.4 Client configuration
 
-`new GitHubClient(new ProductHeaderValue("GhPrMonitor"))` with `Credentials = new Credentials(token)`. There is no custom rate-limit handling, retry, or backoff. Octokit's defaults apply.
+`new GitHubClient(new ProductHeaderValue("GhPrMonitor"))` with `Credentials = new Credentials(token)`. At most 8 Octokit lookups run at once. When less than 10% of the hourly API quota is left, the remaining lookups are skipped and refreshes pause until the quota resets. There is no retry or backoff.
 
 ## 8. Data model
 
@@ -182,7 +181,7 @@ All in `GhPrMonitor.Models`.
 | `MainBranch`            | `string`  | `"main"`| Used when querying workflow runs.                      |
 | `WindowLeft/Top/Width`  | `double?` | `null`  | Persisted on close, restored if still on-screen.       |
 
-`IsConfigured` is true iff `Owner`, `Repo`, and `EncryptedTokenBase64` are all non-empty.
+`IsConfigured` is true iff `Owner`, `Repo`, and `EncryptedTokenBase64` are all set and the owner and repo contain only characters GitHub allows in names.
 
 ### 8.2 `PullRequestInfo`
 
@@ -206,9 +205,9 @@ Implemented in `Services/SettingsService.cs`.
 - **Format:** JSON, indented (`WriteIndented = true`), serialized via `System.Text.Json`.
 - **Load failures** (missing file, invalid JSON) silently produce a default `AppSettings`.
 - **Token at rest:** `EncryptToken` calls `ProtectedData.Protect(..., DataProtectionScope.CurrentUser)`, base64-encodes, and stores. `DecryptToken` reverses it; on failure (e.g. settings copied to another user account or machine) it returns `""`, which the UI surfaces as `"Token could not be decrypted. Re-enter it in Settings."`.
-- **Token at runtime:** the plaintext PAT exists only inside `RefreshAsync`'s local variable and inside the `GitHubClient.Credentials` for the duration of the request. The plaintext is never logged, written to disk, or copied into another field.
+- **Token at runtime:** the plaintext PAT exists only inside `RefreshAsync`'s local variable and inside the `GitHubClient.Credentials` and the billing `HttpClient` header. It is never logged or written to disk, but .NET strings cannot be wiped, so copies can remain in process memory until garbage collection.
 
-> **Auth direction (call-out, not implemented):** the current model is a **classic Personal Access Token with `repo` scope**, protected by Windows DPAPI scoped to the current user. Future directions worth considering: GitHub App installation tokens, fine-grained PATs, or OAuth device flow.
+> **Auth direction (call-out, not implemented):** the current model is a **Personal Access Token** protected by Windows DPAPI scoped to the current user. Future directions worth considering: GitHub App installation tokens or OAuth device flow.
 
 ## 10. Project layout
 
@@ -241,5 +240,5 @@ dotnet run --project GhPrMonitor/GhPrMonitor.csproj
 First-run flow:
 
 1. Window opens with the placeholder `"Configure repo and token in Settings to begin."`.
-2. User opens **Settings**, enters `Owner`, `Repo`, optionally `Main branch`, and a PAT with `repo` scope.
+2. User opens **Settings**, enters `Owner`, `Repo`, optionally `Main branch`, and a PAT (see README for the access it needs).
 3. On Save, the token is encrypted to `%AppData%\GhPrMonitor\settings.json`, the timer starts, and the first refresh runs.

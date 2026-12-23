@@ -31,6 +31,6 @@ public static class CiStateExtensions
         CiState.Pending => new SolidColorBrush(Color.FromRgb(0xBF, 0x87, 0x00)),
         CiState.Cancelled => new SolidColorBrush(Color.FromRgb(0x6E, 0x77, 0x81)),
         CiState.NoChecks => new SolidColorBrush(Color.FromRgb(0x6E, 0x77, 0x81)),
-        _ => new SolidColorBrush(Color.FromRgb(0x6E, 0x77, 0x81))
+        _ => new SolidColorBrush(Color.FromRgb(0xA3, 0x71, 0xF7))
     };
 }

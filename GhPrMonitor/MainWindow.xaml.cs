@@ -21,6 +21,7 @@ public partial class MainWindow : Window
     private DispatcherTimer? _countdownTimer;
     private DateTimeOffset _nextRefreshAt;
     private CancellationTokenSource? _refreshCts;
+    private DateTimeOffset _quotaPausedUntil = DateTimeOffset.MinValue;
     private DateTimeOffset _billingFetchedAt = DateTimeOffset.MinValue;
     private static readonly TimeSpan BillingMinInterval = TimeSpan.FromMinutes(15);
 
@@ -186,6 +187,11 @@ public partial class MainWindow : Window
     private async Task RefreshAsync()
     {
         if (!_settings.IsConfigured) return;
+        if (_quotaPausedUntil > DateTimeOffset.Now)
+        {
+            SetStatus(QuotaPausedText());
+            return;
+        }
 
         _refreshCts?.Cancel();
         _refreshCts = new CancellationTokenSource();
@@ -237,7 +243,17 @@ public partial class MainWindow : Window
                 var detail = billingDiag is null ? "" : $" — {billingDiag}";
                 status += $"  ·  billing unavailable{detail} (OwnerIsOrg={_settings.OwnerIsOrg})";
             }
+            if (gh.QuotaResetAt is DateTimeOffset resetAt)
+            {
+                _quotaPausedUntil = resetAt;
+                status = QuotaPausedText();
+            }
             SetStatus(status);
+        }
+        catch (Octokit.RateLimitExceededException ex)
+        {
+            _quotaPausedUntil = ex.Reset;
+            SetStatus(QuotaPausedText());
         }
         catch (Exception ex)
         {
@@ -248,6 +264,9 @@ public partial class MainWindow : Window
             RefreshButton.IsEnabled = true;
         }
     }
+
+    private string QuotaPausedText() =>
+        $"API quota low — paused until {_quotaPausedUntil.ToLocalTime():HH:mm}";
 
     private void ApplyPrs(IReadOnlyList<PullRequestInfo> prs)
     {
@@ -339,6 +358,7 @@ public partial class MainWindow : Window
         {
             _settings = _settingsService.Load();
             _billingFetchedAt = DateTimeOffset.MinValue;
+            _quotaPausedUntil = DateTimeOffset.MinValue;
             if (!_settings.ShowBilling) BillingCard.Visibility = Visibility.Collapsed;
             SyncIntervalSelection();
             _ = RefreshAsync();

@@ -19,6 +19,15 @@ public sealed class GitHubService : IDisposable
     private readonly string _owner;
     private readonly string _repo;
     private readonly string _mainBranch;
+    private readonly SemaphoreSlim _gate = new(MaxConcurrentCalls);
+
+    private const int MaxConcurrentCalls = 8;
+
+    /// <summary>
+    /// Set once less than 10% of the hourly API quota is left. Remaining lookups are then
+    /// skipped, and the caller should not refresh again until this time.
+    /// </summary>
+    public DateTimeOffset? QuotaResetAt { get; private set; }
 
     public GitHubService(string token, string owner, string repo, string mainBranch)
     {
@@ -40,6 +49,24 @@ public sealed class GitHubService : IDisposable
     }
 
     public void Dispose() => _http.Dispose();
+
+    private async Task<T> CallAsync<T>(Func<Task<T>> call)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            if (QuotaResetAt is not null)
+                throw new InvalidOperationException("GitHub API quota is nearly used up.");
+            return await call();
+        }
+        finally
+        {
+            var limit = _client.GetLastApiInfo()?.RateLimit;
+            if (limit is { Limit: > 0 } && limit.Remaining < limit.Limit / 10 && limit.Reset > DateTimeOffset.UtcNow)
+                QuotaResetAt = limit.Reset;
+            _gate.Release();
+        }
+    }
 
     public async Task<IReadOnlyList<PullRequestInfo>> GetOpenPullRequestsAsync()
     {
@@ -85,10 +112,10 @@ public sealed class GitHubService : IDisposable
         {
             try
             {
-                var runs = await _client.Actions.Workflows.Runs.ListByWorkflow(
+                var runs = await CallAsync(() => _client.Actions.Workflows.Runs.ListByWorkflow(
                     _owner, _repo, wf.Id,
                     new WorkflowRunsRequest { Branch = _mainBranch },
-                    new ApiOptions { PageSize = 1, PageCount = 1 });
+                    new ApiOptions { PageSize = 1, PageCount = 1 }));
 
                 var latest = runs.WorkflowRuns?.OrderByDescending(r => r.CreatedAt).FirstOrDefault();
                 if (latest == null)
@@ -120,7 +147,7 @@ public sealed class GitHubService : IDisposable
                 {
                     WorkflowId = wf.Id,
                     WorkflowName = wf.Name ?? "",
-                    Status = CiState.NoChecks
+                    Status = CiState.Unknown
                 };
             }
         }));
@@ -215,7 +242,7 @@ public sealed class GitHubService : IDisposable
 
     private async Task<PullRequest?> TryGetPullRequestAsync(int number)
     {
-        try { return await _client.PullRequest.Get(_owner, _repo, number); }
+        try { return await CallAsync(() => _client.PullRequest.Get(_owner, _repo, number)); }
         catch { return null; }
     }
 
@@ -226,8 +253,8 @@ public sealed class GitHubService : IDisposable
         var checksTask = TryGetCheckRunsAsync(sha);
         var combinedTask = TryGetCombinedStatusAsync(sha);
         await Task.WhenAll(checksTask, combinedTask);
-        var (checkPending, checkFailure, checkCancelled, checkCount) = await checksTask;
-        var (statusPending, statusFailure, statusCount) = await combinedTask;
+        var (checkPending, checkFailure, checkCancelled, checkCount, checksLoaded) = await checksTask;
+        var (statusPending, statusFailure, statusCount, statusesLoaded) = await combinedTask;
 
         var hasFailure = checkFailure || statusFailure;
         var hasPending = checkPending || statusPending;
@@ -235,19 +262,21 @@ public sealed class GitHubService : IDisposable
         var total = checkCount + statusCount;
 
         if (hasFailure) return CiState.Failure;
+        // A lookup that failed may be hiding a failing check, so never report green from partial data.
+        if (!checksLoaded || !statusesLoaded) return CiState.Unknown;
         if (hasPending) return CiState.Pending;
         if (hasCancelled) return CiState.Cancelled;
         if (total == 0) return CiState.NoChecks;
         return CiState.Success;
     }
 
-    private async Task<(bool pending, bool failure, bool cancelled, int count)> TryGetCheckRunsAsync(string sha)
+    private async Task<(bool pending, bool failure, bool cancelled, int count, bool loaded)> TryGetCheckRunsAsync(string sha)
     {
-        bool pending = false, failure = false, cancelled = false;
+        bool pending = false, failure = false, cancelled = false, loaded = false;
         int count = 0;
         try
         {
-            var checks = await _client.Check.Run.GetAllForReference(_owner, _repo, sha);
+            var checks = await CallAsync(() => _client.Check.Run.GetAllForReference(_owner, _repo, sha));
             foreach (var c in checks.CheckRuns)
             {
                 count++;
@@ -259,18 +288,19 @@ public sealed class GitHubService : IDisposable
                 else if (c.Conclusion?.Value == CheckConclusion.Cancelled)
                     cancelled = true;
             }
+            loaded = true;
         }
-        catch { /* repo without check runs */ }
-        return (pending, failure, cancelled, count);
+        catch { /* reported as not loaded */ }
+        return (pending, failure, cancelled, count, loaded);
     }
 
-    private async Task<(bool pending, bool failure, int count)> TryGetCombinedStatusAsync(string sha)
+    private async Task<(bool pending, bool failure, int count, bool loaded)> TryGetCombinedStatusAsync(string sha)
     {
-        bool pending = false, failure = false;
+        bool pending = false, failure = false, loaded = false;
         int count = 0;
         try
         {
-            var combined = await _client.Repository.Status.GetCombined(_owner, _repo, sha);
+            var combined = await CallAsync(() => _client.Repository.Status.GetCombined(_owner, _repo, sha));
             foreach (var s in combined.Statuses)
             {
                 count++;
@@ -278,9 +308,10 @@ public sealed class GitHubService : IDisposable
                 if (state == CommitState.Pending) pending = true;
                 else if (state == CommitState.Failure || state == CommitState.Error) failure = true;
             }
+            loaded = true;
         }
-        catch { /* ignore */ }
-        return (pending, failure, count);
+        catch { /* reported as not loaded */ }
+        return (pending, failure, count, loaded);
     }
 
     private static CiState MapWorkflowRun(WorkflowRun run)

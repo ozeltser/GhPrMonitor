@@ -380,7 +380,7 @@
                                              Width="10" Height="10"
                                              VerticalAlignment="Top"
                                              Margin="0,5,10,0"
-                                             ToolTip="{Binding ConflictTooltip}">
+                                             ToolTip="{Binding StatusTooltip}">
                                         <Ellipse.Style>
                                             <Style TargetType="Ellipse">
                                                 <Setter Property="Fill" Value="{Binding Status, Converter={StaticResource CiStateBrushConverter}}"/>

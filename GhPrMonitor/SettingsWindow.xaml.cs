@@ -40,6 +40,13 @@ public partial class SettingsWindow : Window
             return;
         }
 
+        if (!AppSettings.IsValidOwner(owner) || !AppSettings.IsValidRepo(repo))
+        {
+            MessageBox.Show(this, "Enter the owner and repository names only, not a URL or owner/repo.", "Settings",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
         if (!int.TryParse(PollingBox.Text, out var poll) || poll < 15) poll = 60;
 
         _settings.Owner = owner;

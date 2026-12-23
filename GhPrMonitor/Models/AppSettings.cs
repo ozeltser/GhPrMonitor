@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace GhPrMonitor.Models;
 
 public sealed class AppSettings
@@ -15,7 +17,14 @@ public sealed class AppSettings
     public double? WindowWidth { get; set; }
 
     public bool IsConfigured =>
-        !string.IsNullOrWhiteSpace(Owner)
-        && !string.IsNullOrWhiteSpace(Repo)
+        IsValidOwner(Owner)
+        && IsValidRepo(Repo)
         && !string.IsNullOrWhiteSpace(EncryptedTokenBase64);
+
+    // Both names go into API paths. Underscore occurs in enterprise-managed user names.
+    public static bool IsValidOwner(string? owner) =>
+        owner is not null && Regex.IsMatch(owner, @"\A[A-Za-z0-9][A-Za-z0-9_-]{0,38}\z");
+
+    public static bool IsValidRepo(string? repo) =>
+        repo is not null and not "." and not ".." && Regex.IsMatch(repo, @"\A[A-Za-z0-9._-]{1,100}\z");
 }
