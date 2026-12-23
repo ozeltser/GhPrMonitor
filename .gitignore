@@ -61,3 +61,7 @@ appsettings.*.local.json
 secrets.json
 .env
 .env.*
+
+# Release output
+/artifacts/
+/dist/
