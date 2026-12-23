@@ -190,7 +190,7 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
@@ -285,68 +285,75 @@
                 Cursor="Hand"
                 MouseLeftButtonUp="BillingCard_Click">
             <StackPanel>
-                <Grid Margin="0,0,0,6">
+                <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Grid.Column="0" Text="actions usage"
-                               Foreground="#7D8590" FontSize="11"/>
+                    <Button Grid.Column="0" x:Name="BillingToggle"
+                            Click="BillingToggle_Click"
+                            HorizontalAlignment="Left"
+                            Background="Transparent" BorderThickness="0"
+                            Foreground="#7D8590" FontSize="11"
+                            Margin="-4,0,0,0" Padding="4,1"/>
                     <TextBlock Grid.Column="1" x:Name="BillingFetchedAt"
+                               VerticalAlignment="Center"
                                Foreground="#7D8590" FontSize="11"/>
                 </Grid>
 
-                <TextBlock x:Name="BillingDollars"
-                           FontSize="13" FontWeight="SemiBold"
-                           Margin="0,0,0,6"/>
+                <StackPanel x:Name="BillingDetails" Margin="0,5,0,0">
+                    <TextBlock x:Name="BillingDollars"
+                               FontSize="13" FontWeight="SemiBold"
+                               Margin="0,0,0,6"/>
 
-                <Grid x:Name="BillingMinutesRow" Margin="0,0,0,4">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="60"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Grid.Column="0" Text="Minutes"
-                               Foreground="#7D8590" FontSize="11"
-                               VerticalAlignment="Center"/>
-                    <Border Grid.Column="1" Height="6"
-                            Background="#21262D"
-                            CornerRadius="3"
-                            VerticalAlignment="Center"
-                            Margin="0,0,8,0"
-                            ClipToBounds="True">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition x:Name="BillingMinutesUsedCol" Width="0*"/>
-                                <ColumnDefinition x:Name="BillingMinutesFreeCol" Width="1*"/>
-                            </Grid.ColumnDefinitions>
-                            <Border x:Name="BillingMinutesBar" Grid.Column="0"
-                                    Background="#2EA043"
-                                    CornerRadius="3"/>
-                        </Grid>
-                    </Border>
-                    <TextBlock Grid.Column="2" x:Name="BillingMinutesText"
-                               FontSize="11"
-                               VerticalAlignment="Center"/>
-                </Grid>
-
-                <ItemsControl x:Name="BillingRepos" Margin="0,4,0,0">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Grid Margin="0,1">
+                    <Grid x:Name="BillingMinutesRow" Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="60"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="Minutes"
+                                   Foreground="#7D8590" FontSize="11"
+                                   VerticalAlignment="Center"/>
+                        <Border Grid.Column="1" Height="6"
+                                Background="#21262D"
+                                CornerRadius="3"
+                                VerticalAlignment="Center"
+                                Margin="0,0,8,0"
+                                ClipToBounds="True">
+                            <Grid>
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition x:Name="BillingMinutesUsedCol" Width="0*"/>
+                                    <ColumnDefinition x:Name="BillingMinutesFreeCol" Width="1*"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{Binding Name}"
-                                           Foreground="#A6B0BB" FontSize="11"
-                                           TextTrimming="CharacterEllipsis"/>
-                                <TextBlock Grid.Column="1" Text="{Binding Display}"
-                                           Foreground="#A6B0BB" FontSize="11"/>
+                                <Border x:Name="BillingMinutesBar" Grid.Column="0"
+                                        Background="#2EA043"
+                                        CornerRadius="3"/>
                             </Grid>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
+                        </Border>
+                        <TextBlock Grid.Column="2" x:Name="BillingMinutesText"
+                                   FontSize="11"
+                                   VerticalAlignment="Center"/>
+                    </Grid>
+
+                    <ItemsControl x:Name="BillingRepos" Margin="0,4,0,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="0,1">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="{Binding Name}"
+                                               Foreground="#A6B0BB" FontSize="11"
+                                               TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding Display}"
+                                               Foreground="#A6B0BB" FontSize="11"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
             </StackPanel>
         </Border>
 

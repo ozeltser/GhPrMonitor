@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using GhPrMonitor.Models;
 using GhPrMonitor.Services;
@@ -21,6 +22,12 @@ public partial class MainWindow : Window
     private DispatcherTimer? _countdownTimer;
     private DateTimeOffset _nextRefreshAt;
     private CancellationTokenSource? _refreshCts;
+
+    // Until the user drags the top or bottom edge, the window fits its content up to this share of the screen.
+    private const double AutoHeightShare = 0.75;
+    private bool _userHeight;
+    private bool _draggingHeight;
+
     private DateTimeOffset _quotaPausedUntil = DateTimeOffset.MinValue;
     private DateTimeOffset _billingFetchedAt = DateTimeOffset.MinValue;
     private static readonly TimeSpan BillingMinInterval = TimeSpan.FromMinutes(15);
@@ -32,9 +39,9 @@ public partial class MainWindow : Window
         Topmost = _settings.AlwaysOnTop;
         PinToggle.IsChecked = _settings.AlwaysOnTop;
 
-        var workArea = SystemParameters.WorkArea;
-        MaxHeight = workArea.Height * 0.75;
-        PrScroller.MaxHeight = Math.Max(150, MaxHeight - 320);
+        MaxHeight = SystemParameters.VirtualScreenHeight;
+        PrScroller.MaxHeight = Math.Max(150, AutoMaxHeight - 320);
+        ApplyBillingCollapsed();
 
         HeaderBorder.SizeChanged += OnChromeChanged;
         WorkflowsBorder.SizeChanged += OnChromeChanged;
@@ -44,14 +51,78 @@ public partial class MainWindow : Window
 
         RestoreWindowPlacement();
         SyncIntervalSelection();
+        StateChanged += OnStateChanged;
         Loaded += OnLoaded;
         Closing += OnClosing;
+    }
+
+    private static double AutoMaxHeight => SystemParameters.WorkArea.Height * AutoHeightShare;
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(WndProc);
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        const int WM_NCLBUTTONDBLCLK = 0x00A3, WM_SIZING = 0x0214, WM_EXITSIZEMOVE = 0x0232;
+        const int WMSZ_LEFT = 1, WMSZ_RIGHT = 2, HTTOP = 12, HTBOTTOM = 15;
+
+        switch (msg)
+        {
+            case WM_SIZING when (int)wParam is not (WMSZ_LEFT or WMSZ_RIGHT):
+                if (!_draggingHeight)
+                {
+                    _draggingHeight = true;
+                    UpdatePrScrollerMaxHeight();
+                }
+                break;
+            // Double-clicking the top or bottom edge makes Windows stretch the window to full height.
+            case WM_NCLBUTTONDBLCLK when (int)wParam is HTTOP or HTBOTTOM:
+                UseUserHeight();
+                break;
+            case WM_EXITSIZEMOVE:
+                if (_draggingHeight)
+                {
+                    _draggingHeight = false;
+                    UseUserHeight();
+                }
+                else if (!_userHeight && WindowState == WindowState.Normal)
+                {
+                    // WPF stops fitting the content after any resize, including a width-only one.
+                    SizeToContent = SizeToContent.Height;
+                }
+                break;
+        }
+        return IntPtr.Zero;
+    }
+
+    private void UseUserHeight()
+    {
+        _userHeight = true;
+        SizeToContent = SizeToContent.Manual;
+        UpdatePrScrollerMaxHeight();
+    }
+
+    private void OnStateChanged(object? sender, EventArgs e)
+    {
+        UpdatePrScrollerMaxHeight();
+        if (WindowState == WindowState.Maximized)
+            SizeToContent = SizeToContent.Manual;
+        else if (WindowState == WindowState.Normal && !_userHeight)
+            SizeToContent = SizeToContent.Height;
     }
 
     private void OnChromeChanged(object? sender, EventArgs e) => UpdatePrScrollerMaxHeight();
 
     private void UpdatePrScrollerMaxHeight()
     {
+        if (_userHeight || _draggingHeight || WindowState == WindowState.Maximized)
+        {
+            PrScroller.MaxHeight = double.PositiveInfinity;
+            return;
+        }
         if (!IsLoaded) return;
 
         var billingVisible = BillingCard.Visibility == Visibility.Visible;
@@ -68,7 +139,7 @@ public partial class MainWindow : Window
         var frame = ActualHeight - content.ActualHeight;
         if (frame <= 0 || frame > 80 || double.IsNaN(frame)) frame = 32;
 
-        var newMax = Math.Max(150, MaxHeight - chrome - margins - frame - 4);
+        var newMax = Math.Max(150, AutoMaxHeight - chrome - margins - frame - 4);
         if (Math.Abs(PrScroller.MaxHeight - newMax) > 1)
             PrScroller.MaxHeight = newMax;
     }
@@ -76,6 +147,11 @@ public partial class MainWindow : Window
     private void RestoreWindowPlacement()
     {
         if (_settings.WindowWidth is double w && w >= MinWidth) Width = w;
+        if (_settings.WindowHeight is double h && h >= 150)
+        {
+            Height = Math.Min(h, SystemParameters.VirtualScreenHeight);
+            UseUserHeight();
+        }
 
         if (_settings.WindowLeft is double left && _settings.WindowTop is double top)
         {
@@ -105,6 +181,7 @@ public partial class MainWindow : Window
             _settings.WindowLeft = bounds.Left;
             _settings.WindowTop = bounds.Top;
             _settings.WindowWidth = bounds.Width;
+            _settings.WindowHeight = _userHeight ? bounds.Height : null;
             try { _settingsService.Save(_settings); } catch { /* ignore */ }
         }
     }
@@ -384,6 +461,21 @@ public partial class MainWindow : Window
             ? $"https://github.com/organizations/{_settings.Owner}/billing"
             : "https://github.com/settings/billing/summary";
         OpenUrl(url);
+    }
+
+    private void BillingToggle_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.BillingCollapsed = !_settings.BillingCollapsed;
+        ApplyBillingCollapsed();
+        _settingsService.Save(_settings);
+    }
+
+    private void ApplyBillingCollapsed()
+    {
+        var collapsed = _settings.BillingCollapsed;
+        BillingDetails.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
+        BillingToggle.Content = collapsed ? "▸ actions usage this month" : "▾ actions usage this month";
+        BillingToggle.ToolTip = collapsed ? "Show details" : "Hide details";
     }
 
     private static void OpenUrl(string url)

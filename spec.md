@@ -52,7 +52,7 @@ These are explicitly not implemented today. Some are candidate future features; 
 
 ### 5.1 Main window
 
-Fixed width 400 px (resizable, `MinWidth=320`), `SizeToContent=Height` so the window grows/shrinks with the PR count, capped at `WorkArea.Height - 40`. The PR list area is internally capped at `WorkArea.Height - 220` and scrolls if longer. Window starts in `Manual` placement and restores its last `Left`/`Top`/`Width` if those are still on a visible monitor (at least 80 px of title bar must intersect the virtual screen).
+Fixed width 400 px (resizable, `MinWidth=320`), `SizeToContent=Height` so the window grows/shrinks with the PR count, up to 75% of the work area; the PR list scrolls if longer. Dragging or double-clicking the top or bottom edge switches to a user-chosen height, up to the full screen, which the PR list fills. Window starts in `Manual` placement and restores its last `Left`/`Top`/`Width`/`Height` if those are still on a visible monitor (at least 80 px of title bar must intersect the virtual screen).
 
 Layout, top to bottom:
 
@@ -180,6 +180,8 @@ All in `GhPrMonitor.Models`.
 | `AlwaysOnTop`           | `bool`    | `true`  | Bound to `Window.Topmost`.                             |
 | `MainBranch`            | `string`  | `"main"`| Used when querying workflow runs.                      |
 | `WindowLeft/Top/Width`  | `double?` | `null`  | Persisted on close, restored if still on-screen.       |
+| `WindowHeight`          | `double?` | `null`  | Set only once the user has chosen a height.            |
+| `BillingCollapsed`      | `bool`    | `false` | Billing card shows only its header.                    |
 
 `IsConfigured` is true iff `Owner`, `Repo`, and `EncryptedTokenBase64` are all set and the owner and repo contain only characters GitHub allows in names.
 

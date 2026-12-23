@@ -165,6 +165,9 @@ public sealed class GitHubService : IDisposable
         var usagePath = isOrg
             ? $"organizations/{_owner}/settings/billing/usage"
             : $"users/{_owner}/settings/billing/usage";
+        // Without a month the API returns the whole year; budgets and invoices are monthly.
+        var now = DateTime.UtcNow;
+        usagePath += $"?year={now.Year}&month={now.Month}";
 
         var actionsTask = TryGetJsonAsync<ActionsBillingDto>(actionsPath);
         var usageTask = TryGetJsonAsync<EnhancedUsageDto>(usagePath);

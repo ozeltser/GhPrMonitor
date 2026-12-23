@@ -10,8 +10,9 @@ Built with WPF on .NET 10, dark GitHub-inspired palette, no server component, no
 - Draft PRs render as a hollow ring in the CI color.
 - Merge-conflict PRs blink.
 - Main-branch workflows grid showing latest run per workflow.
-- Optional Actions billing card (minutes used vs. included, top repos by spend).
+- Optional, collapsible Actions billing card for the current month (minutes used vs. included, top repos by spend).
 - Refresh interval picker (15s – 15m), pin-on-top, manual refresh.
+- Fits its height to the PR list until you drag the top or bottom edge, then keeps your height.
 - Remembers window position, size, and pin state across sessions.
 
 ## Install

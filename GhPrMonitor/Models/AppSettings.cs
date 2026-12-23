@@ -15,6 +15,9 @@ public sealed class AppSettings
     public double? WindowLeft { get; set; }
     public double? WindowTop { get; set; }
     public double? WindowWidth { get; set; }
+    /// <summary>Null until the user picks a height; the window then sizes itself to its content.</summary>
+    public double? WindowHeight { get; set; }
+    public bool BillingCollapsed { get; set; }
 
     public bool IsConfigured =>
         IsValidOwner(Owner)
